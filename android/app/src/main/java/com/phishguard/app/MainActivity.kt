@@ -35,18 +35,11 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.dataString
                 ?.takeIf { it.isNotBlank() }
                 ?.let { vm.checkIncoming(it, gated = true) }
-            // Shared text: show the verdict only, never auto-open.
+            // Shared text: normalize/extract URL and show the verdict only, never auto-open.
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-                ?.let(::firstUrl)
                 ?.takeIf { it.isNotBlank() }
                 ?.let { vm.checkIncoming(it, gated = false) }
         }
-    }
-
-    /** Shared text often looks like "Look at this https://x.y/z!" — pull out the link. */
-    private fun firstUrl(text: String): String {
-        val m = Regex("""https?://\S+""", RegexOption.IGNORE_CASE).find(text)
-        return (m?.value ?: text).trim()
     }
 
     /**

@@ -37,6 +37,12 @@ class CheckViewModel : ViewModel() {
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input.asStateFlow()
 
+    private val _inputError = MutableStateFlow<String?>(null)
+    val inputError: StateFlow<String?> = _inputError.asStateFlow()
+
+    private val _pipeline = MutableStateFlow<InspectionPipelineState?>(null)
+    val pipeline: StateFlow<InspectionPipelineState?> = _pipeline.asStateFlow()
+
     private val _gate = MutableStateFlow<Gate?>(null)
     val gate: StateFlow<Gate?> = _gate.asStateFlow()
 
@@ -49,6 +55,7 @@ class CheckViewModel : ViewModel() {
     val incoming: StateFlow<Int> = _incoming.asStateFlow()
 
     private var job: Job? = null
+    private var coldStartJob: Job? = null
     private var handoffJob: Job? = null
 
     init {
@@ -62,6 +69,18 @@ class CheckViewModel : ViewModel() {
 
     fun onInputChange(text: String) {
         _input.value = text
+        if (_inputError.value != null) _inputError.value = null
+    }
+
+    fun clearInput() {
+        job?.cancel()
+        coldStartJob?.cancel()
+        handoffJob?.cancel()
+        _gate.value = null
+        _input.value = ""
+        _inputError.value = null
+        _pipeline.value = null
+        _state.value = UiState.Idle
     }
 
     /**
@@ -71,6 +90,7 @@ class CheckViewModel : ViewModel() {
      */
     fun checkIncoming(url: String, gated: Boolean) {
         _input.value = url
+        _inputError.value = null
         _gate.value = if (gated) Gate(url, Gate.Status.PENDING) else null
         _incoming.value += 1
         run()
@@ -98,14 +118,45 @@ class CheckViewModel : ViewModel() {
     }
 
     private fun run() {
-        val url = _input.value.trim()
-        if (url.isEmpty()) return
+        val url = when (val normalized = UrlNormalizer.normalize(_input.value)) {
+            is UrlNormalizationResult.Valid -> normalized.url
+            is UrlNormalizationResult.Invalid -> {
+                job?.cancel()
+                coldStartJob?.cancel()
+                handoffJob?.cancel()
+                _gate.value = null
+                _inputError.value = normalized.errorMessage
+                _pipeline.value = null
+                _state.value = UiState.Idle
+                return
+            }
+        }
+        _inputError.value = null
+        _input.value = url
+        _gate.value = _gate.value?.copy(url = url)
         job?.cancel()
+        coldStartJob?.cancel()
         handoffJob?.cancel()
         _state.value = UiState.Loading
+        _pipeline.value = InspectionPipelineMapper.initialRunning()
         job = viewModelScope.launch {
+            coldStartJob = launch {
+                delay(4_000)
+                if (_pipeline.value?.isRunning == true) {
+                    _pipeline.value = InspectionPipelineMapper.initialRunning(coldStartWarning = true)
+                }
+            }
             _state.value = try {
                 val r = ApiClient.api.check(CheckRequest(url))
+                coldStartJob?.cancel()
+                val frames = InspectionPipelineMapper.buildRevealFrames(r)
+                for (i in frames.indices) {
+                    _pipeline.value = frames[i]
+                    if (i < frames.lastIndex) {
+                        delay(110)
+                    }
+                }
+                delay(110)
                 val g = _gate.value
                 if (g != null && g.status == Gate.Status.PENDING &&
                     r.verdict.equals("safe", ignoreCase = true)) {
@@ -121,24 +172,40 @@ class CheckViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
+                coldStartJob?.cancel()
+                _pipeline.value = InspectionPipelineMapper.fromError(
+                    "Server returned HTTP ${e.code()}."
+                )
                 UiState.Error("The server answered with an error (HTTP ${e.code()}). " +
                     "Check the backend console for details.")
             } catch (e: IOException) {
+                coldStartJob?.cancel()
+                _pipeline.value = InspectionPipelineMapper.fromError(
+                    "Server unreachable — check connection or retry."
+                )
                 UiState.Error("Can't reach the PhishGuard server at ${BuildConfig.BASE_URL}\n\n" +
                     "• Check that this phone is online.\n" +
                     "• The server sleeps when idle and can take up to a minute to wake. " +
                     "Tap Retry in a moment.")
             } catch (e: Exception) {
-                UiState.Error("Unexpected error: ${e.message ?: e.javaClass.simpleName}")
+                coldStartJob?.cancel()
+                val detail = e.message ?: e.javaClass.simpleName
+                _pipeline.value = InspectionPipelineMapper.fromError("Request failed: $detail")
+                UiState.Error("Unexpected error: $detail")
+            } finally {
+                coldStartJob?.cancel()
             }
         }
     }
 
     fun reset() {
         job?.cancel()
+        coldStartJob?.cancel()
         handoffJob?.cancel()
         _gate.value = null
         _input.value = ""
+        _inputError.value = null
+        _pipeline.value = null
         _state.value = UiState.Idle
     }
 }

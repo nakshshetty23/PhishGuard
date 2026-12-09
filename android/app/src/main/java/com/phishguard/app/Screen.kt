@@ -1,13 +1,17 @@
 package com.phishguard.app
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,31 +23,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,14 +63,108 @@ import java.util.Locale
 
 internal val Corner = RoundedCornerShape(2.dp)
 
+private val DownloadIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ReportDownload",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(5f, 20f)
+            horizontalLineToRelative(14f)
+            verticalLineToRelative(-2f)
+            horizontalLineTo(5f)
+            verticalLineToRelative(2f)
+            close()
+            moveTo(19f, 9f)
+            horizontalLineToRelative(-4f)
+            verticalLineTo(3f)
+            horizontalLineTo(9f)
+            verticalLineToRelative(6f)
+            horizontalLineTo(5f)
+            lineToRelative(7f, 7f)
+            lineToRelative(7f, -7f)
+            close()
+        }
+    }.build()
+}
+
+private val OpenInBrowserIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "OpenInBrowser",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(19f, 19f)
+            horizontalLineTo(5f)
+            verticalLineTo(5f)
+            horizontalLineToRelative(7f)
+            verticalLineTo(3f)
+            horizontalLineTo(5f)
+            curveToRelative(-1.11f, 0f, -2f, 0.9f, -2f, 2f)
+            verticalLineToRelative(14f)
+            curveToRelative(0f, 1.1f, 0.89f, 2f, 2f, 2f)
+            horizontalLineToRelative(14f)
+            curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+            verticalLineToRelative(-7f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(7f)
+            close()
+            moveTo(14f, 3f)
+            verticalLineToRelative(2f)
+            horizontalLineToRelative(3.59f)
+            lineToRelative(-9.83f, 9.83f)
+            lineToRelative(1.41f, 1.41f)
+            lineTo(19f, 6.41f)
+            verticalLineTo(10f)
+            horizontalLineToRelative(2f)
+            verticalLineTo(3f)
+            horizontalLineToRelative(-7f)
+            close()
+        }
+    }.build()
+}
+
 @Composable
 fun PhishGuardScreen(vm: CheckViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val input by vm.input.collectAsStateWithLifecycle()
+    val inputError by vm.inputError.collectAsStateWithLifecycle()
+    val pipeline by vm.pipeline.collectAsStateWithLifecycle()
     val gate by vm.gate.collectAsStateWithLifecycle()
     val loading = state is UiState.Loading
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var exportingReport by remember { mutableStateOf(false) }
+    var pendingRedirect by remember { mutableStateOf<Pair<String, BrowserRedirectUiModel>?>(null) }
+
+    LaunchedEffect(state) {
+        if (state !is UiState.Success) {
+            pendingRedirect = null
+        }
+    }
+
+    val openExternally: (String) -> Unit = { targetUrl ->
+        when (BrowserRedirectHelper.openUrl(context, targetUrl)) {
+            BrowserRedirectResult.OpenedInChrome,
+            is BrowserRedirectResult.OpenedInFallbackBrowser -> Unit
+            BrowserRedirectResult.NoBrowserAvailable -> {
+                scope.launch { snackbarHostState.showSnackbar("No external browser installed") }
+            }
+            BrowserRedirectResult.InvalidUrl -> {
+                scope.launch { snackbarHostState.showSnackbar("Unable to open invalid URL") }
+            }
+        }
+    }
+
     // Close the keyboard on submit so it doesn't cover the result or pan the header away.
     val submit = {
         keyboard?.hide()
@@ -66,44 +172,84 @@ fun PhishGuardScreen(vm: CheckViewModel) {
         vm.check()
     }
 
-    Column(Modifier.fillMaxSize().background(Paper)) {
+    pendingRedirect?.let { (targetUrl, policy) ->
+        val isMalicious = policy.tier == RedirectVerdictTier.MALICIOUS
+        AlertDialog(
+            onDismissRequest = { pendingRedirect = null },
+            containerColor = Color.White,
+            shape = Corner,
+            title = {
+                Text(
+                    text = policy.dialogTitle ?: "Open Link?",
+                    fontFamily = Mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = if (isMalicious) Danger else Caution,
+                )
+            },
+            text = {
+                Text(
+                    text = policy.dialogMessage ?: "",
+                    color = Ink,
+                    fontSize = 14.sp,
+                )
+            },
+            dismissButton = {
+                Button(
+                    onClick = { pendingRedirect = null },
+                    shape = Corner,
+                    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
+                ) {
+                    Text(policy.cancelLabel, fontFamily = Mono, fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                OutlinedButton(
+                    onClick = {
+                        pendingRedirect = null
+                        openExternally(targetUrl)
+                    },
+                    shape = Corner,
+                    border = BorderStroke(1.dp, if (isMalicious) Danger else Ink.copy(alpha = 0.45f)),
+                ) {
+                    Text(
+                        text = policy.confirmLabel,
+                        color = if (isMalicious) Danger else Ink,
+                        fontFamily = Mono,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+        )
+    }
+
+    Scaffold(
+        containerColor = Paper,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+    ) { innerPadding ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                MonoLabel("URL TO INSPECT")
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = vm::onInputChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = Corner,
-                    placeholder = { Text("paste or type a link", color = Muted, fontFamily = Mono) },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go,
-                    ),
-                    keyboardActions = KeyboardActions(onGo = { submit() }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Ink, unfocusedBorderColor = Muted,
-                        cursorColor = Ink,
-                        focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
-                    ),
-                )
-            }
+            UrlInputCard(
+                value = input,
+                onValueChange = vm::onInputChange,
+                onClear = vm::clearInput,
+                onCheck = submit,
+                isLoading = loading,
+                errorMessage = inputError,
+            )
 
-            Button(
-                onClick = submit,
-                enabled = !loading && input.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = Corner,
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Ink, contentColor = Paper,
-                    disabledContainerColor = Muted.copy(alpha = 0.35f), disabledContentColor = Paper,
-                ),
-            ) {
-                Text("Check this link", fontFamily = Mono, fontWeight = FontWeight.Bold)
+            pipeline?.let { p ->
+                InspectionPipelineCard(
+                    state = p,
+                    onRetry = vm::retry,
+                )
             }
 
             when (val s = state) {
@@ -112,8 +258,61 @@ fun PhishGuardScreen(vm: CheckViewModel) {
                         "(\"Check this link\"). Only the address is analysed — the page is never opened.",
                     color = Muted, fontSize = 13.sp,
                 )
-                UiState.Loading -> LoadingIndicator()
-                is UiState.Success -> ResultCard(s.result) { GateActions(gate, vm) }
+                UiState.Loading -> if (pipeline == null) LoadingIndicator()
+                is UiState.Success -> ResultCard(
+                    r = s.result,
+                    isExportingReport = exportingReport,
+                    onDownloadReport = {
+                        if (exportingReport) return@ResultCard
+                        scope.launch {
+                            exportingReport = true
+                            val outcome = try {
+                                ReportDownloader.saveReport(context.applicationContext, s.result)
+                            } finally {
+                                exportingReport = false
+                            }
+                            when (outcome) {
+                                is ReportDownloadResult.Success -> {
+                                    if (outcome.uri != null) {
+                                        val snackResult = snackbarHostState.showSnackbar(
+                                            message = "Saved ${outcome.fileName}",
+                                            actionLabel = "Open",
+                                            duration = SnackbarDuration.Long,
+                                        )
+                                        if (snackResult == SnackbarResult.ActionPerformed) {
+                                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(outcome.uri, "application/pdf")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                            try {
+                                                context.startActivity(viewIntent)
+                                            } catch (_: ActivityNotFoundException) {
+                                                snackbarHostState.showSnackbar("No PDF viewer installed")
+                                            }
+                                        }
+                                    } else {
+                                        snackbarHostState.showSnackbar(
+                                            message = "Saved ${outcome.fileName} to ${outcome.savedLocation}",
+                                            duration = SnackbarDuration.Long,
+                                        )
+                                    }
+                                }
+                                is ReportDownloadResult.Failure -> {
+                                    snackbarHostState.showSnackbar("Export failed: ${outcome.message}")
+                                }
+                            }
+                        }
+                    },
+                    onOpenInChrome = {
+                        val policy = BrowserRedirectPolicy.fromResponse(s.result)
+                        if (policy.requiresConfirmation) {
+                            pendingRedirect = s.result.url to policy
+                        } else {
+                            openExternally(s.result.url)
+                        }
+                    },
+                ) { GateActions(gate, vm) }
                 is UiState.Error -> ErrorBox(
                     s.message, onRetry = vm::retry, onReset = vm::reset,
                     gate = gate?.takeIf { it.status == Gate.Status.PENDING },
@@ -209,8 +408,15 @@ private fun styleFor(verdict: String) = when (verdict.lowercase()) {
 
 /** Verdict report card; [actions] renders the buttons at the bottom. */
 @Composable
-internal fun ResultCard(r: CheckResponse, actions: @Composable ColumnScope.() -> Unit) {
+internal fun ResultCard(
+    r: CheckResponse,
+    isExportingReport: Boolean = false,
+    onDownloadReport: () -> Unit = {},
+    onOpenInChrome: () -> Unit = {},
+    actions: @Composable ColumnScope.() -> Unit,
+) {
     val style = styleFor(r.verdict)
+    val redirectPolicy = BrowserRedirectPolicy.fromResponse(r)
     Row(
         Modifier.fillMaxWidth().height(IntrinsicSize.Min)
             .border(BorderStroke(1.dp, Ink.copy(alpha = 0.2f)), Corner)
@@ -260,7 +466,191 @@ internal fun ResultCard(r: CheckResponse, actions: @Composable ColumnScope.() ->
                 }
             }
 
+            // Verdict-aware external browser redirect + PDF report export row.
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) {
+                val sideBySide = maxWidth >= 280.dp
+                if (sideBySide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DownloadReportButton(
+                            isExporting = isExportingReport,
+                            onClick = onDownloadReport,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OpenInChromeButton(
+                            policy = redirectPolicy,
+                            onClick = onOpenInChrome,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        DownloadReportButton(
+                            isExporting = isExportingReport,
+                            onClick = onDownloadReport,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OpenInChromeButton(
+                            policy = redirectPolicy,
+                            onClick = onOpenInChrome,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
             actions()
+        }
+    }
+}
+
+@Composable
+private fun DownloadReportButton(
+    isExporting: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = !isExporting,
+        modifier = modifier,
+        shape = Corner,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        border = BorderStroke(1.dp, Ink.copy(alpha = 0.45f)),
+    ) {
+        if (isExporting) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(15.dp),
+                strokeWidth = 2.dp,
+                color = Ink,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "Exporting…",
+                color = Ink,
+                fontFamily = Mono,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Icon(
+                imageVector = DownloadIcon,
+                contentDescription = null,
+                tint = Ink,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "Download Report",
+                color = Ink,
+                fontFamily = Mono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenInChromeButton(
+    policy: BrowserRedirectUiModel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+    when (policy.tier) {
+        RedirectVerdictTier.SAFE -> Button(
+            onClick = onClick,
+            modifier = modifier,
+            shape = Corner,
+            contentPadding = contentPadding,
+            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Safe, contentColor = Paper),
+        ) {
+            Icon(
+                imageVector = OpenInBrowserIcon,
+                contentDescription = null,
+                tint = Paper,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                policy.buttonLabel,
+                color = Paper,
+                fontFamily = Mono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        RedirectVerdictTier.CAUTION -> OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            shape = Corner,
+            contentPadding = contentPadding,
+            border = BorderStroke(1.dp, Caution),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Caution.copy(alpha = 0.12f),
+                contentColor = Ink,
+            ),
+        ) {
+            Icon(
+                imageVector = OpenInBrowserIcon,
+                contentDescription = null,
+                tint = Caution,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                policy.buttonLabel,
+                color = Ink,
+                fontFamily = Mono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        RedirectVerdictTier.MALICIOUS -> OutlinedButton(
+            onClick = onClick,
+            modifier = modifier,
+            shape = Corner,
+            contentPadding = contentPadding,
+            border = BorderStroke(1.dp, Danger.copy(alpha = 0.65f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = Color.Transparent,
+                contentColor = Danger,
+            ),
+        ) {
+            Icon(
+                imageVector = OpenInBrowserIcon,
+                contentDescription = null,
+                tint = Danger,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                policy.buttonLabel,
+                color = Danger,
+                fontFamily = Mono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

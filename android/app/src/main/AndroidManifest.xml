@@ -3,9 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Android 11+ package visibility: lets the safety gate find installed
-         browsers so it can hand safe links to one that isn't PhishGuard. -->
+    <!-- Android 11+ package visibility: lets PhishGuard query Chrome and installed
+         browsers so it can hand links to an external browser without looping. -->
     <queries>
+        <package android:name="com.android.chrome" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
