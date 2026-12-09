@@ -9,8 +9,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,10 +30,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -40,6 +45,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +64,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
@@ -67,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -185,21 +193,24 @@ fun PhishGuardScreen(vm: CheckViewModel) {
     val scope = rememberCoroutineScope()
     var exportingReport by remember { mutableStateOf(false) }
     var pendingRedirect by remember { mutableStateOf<Pair<String, BrowserRedirectUiModel>?>(null) }
+    var browserPicker by remember { mutableStateOf<Pair<String, List<BrowserTarget>>?>(null) }
 
     LaunchedEffect(state) {
         if (state !is UiState.Success) {
             pendingRedirect = null
+            browserPicker = null
         }
     }
 
     val openExternally: (String) -> Unit = { targetUrl ->
-        when (BrowserRedirectHelper.openUrl(context, targetUrl)) {
-            BrowserRedirectResult.ChooserOpened -> Unit
-            BrowserRedirectResult.NoBrowserAvailable -> {
+        if (!BrowserRedirectHelper.isValidWebUrl(targetUrl)) {
+            scope.launch { snackbarHostState.showSnackbar("Unable to open invalid URL") }
+        } else {
+            val browsers = BrowserRedirectHelper.getAvailableBrowsers(context, targetUrl)
+            if (browsers.isEmpty()) {
                 scope.launch { snackbarHostState.showSnackbar("No external browser installed") }
-            }
-            BrowserRedirectResult.InvalidUrl -> {
-                scope.launch { snackbarHostState.showSnackbar("Unable to open invalid URL") }
+            } else {
+                browserPicker = targetUrl to browsers
             }
         }
     }
@@ -260,6 +271,26 @@ fun PhishGuardScreen(vm: CheckViewModel) {
                         color = if (isMalicious) Danger else Ink,
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+            },
+        )
+    }
+
+    browserPicker?.let { (targetUrl, browsers) ->
+        BrowserPickerSheet(
+            url = targetUrl,
+            browsers = browsers,
+            onDismiss = { browserPicker = null },
+            onSelect = { target ->
+                browserPicker = null
+                when (BrowserRedirectHelper.openInSpecificBrowser(context, targetUrl, target)) {
+                    BrowserRedirectResult.Launched -> Unit
+                    BrowserRedirectResult.NoBrowserAvailable -> {
+                        scope.launch { snackbarHostState.showSnackbar("No external browser installed") }
+                    }
+                    BrowserRedirectResult.InvalidUrl -> {
+                        scope.launch { snackbarHostState.showSnackbar("Unable to open invalid URL") }
+                    }
                 }
             },
         )
@@ -936,5 +967,143 @@ private fun ErrorBox(
             )
             OpenChoice(onDontOpen = onDontOpen, onOpenAnyway = onOpenAnyway)
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowserPickerSheet(
+    url: String,
+    browsers: List<BrowserTarget>,
+    onDismiss: () -> Unit,
+    onSelect: (BrowserTarget) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = SurfaceCard,
+        contentColor = Ink,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle(color = Muted.copy(alpha = 0.45f)) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Open link with",
+                color = Ink,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ControlShape)
+                    .background(SurfaceInset, ControlShape)
+                    .border(BorderStroke(1.dp, Hairline), ControlShape)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = url,
+                    color = CyanSoft,
+                    fontFamily = Mono,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                browsers.forEach { target ->
+                    BrowserPickerRow(target = target, onClick = { onSelect(target) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrowserPickerRow(
+    target: BrowserTarget,
+    onClick: () -> Unit,
+) {
+    val iconBitmap = remember(target.packageName, target.icon) {
+        runCatching { target.icon?.toBitmap(width = 96, height = 96)?.asImageBitmap() }.getOrNull()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ControlShape)
+            .background(SurfaceInset, ControlShape)
+            .border(BorderStroke(1.dp, Hairline), ControlShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (iconBitmap != null) {
+            Image(
+                bitmap = iconBitmap,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(SurfaceCard, RoundedCornerShape(8.dp))
+                    .border(BorderStroke(1.dp, Hairline), RoundedCornerShape(8.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = OpenInBrowserIcon,
+                    contentDescription = null,
+                    tint = CyanSoft,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = target.label,
+                color = Ink,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = target.packageName,
+                color = Muted,
+                fontFamily = Mono,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Icon(
+            imageVector = OpenInBrowserIcon,
+            contentDescription = "Open in ${target.label}",
+            tint = CyanSoft,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }

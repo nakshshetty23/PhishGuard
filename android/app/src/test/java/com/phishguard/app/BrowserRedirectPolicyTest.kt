@@ -108,4 +108,26 @@ class BrowserRedirectPolicyTest {
         assertTrue(policy.requiresConfirmation)
         assertTrue(policy.dialogMessage!!.contains("Listed on known phishing blocklist"))
     }
+
+    @Test
+    fun `filterExternalTargets excludes self deduplicates and puts Chrome first`() {
+        val raw = listOf(
+            BrowserTarget("com.phishguard.app", "com.phishguard.app.MainActivity", "PhishGuard", null),
+            BrowserTarget("org.mozilla.firefox", "org.mozilla.firefox.App", "Firefox", null),
+            BrowserTarget("com.brave.browser", "com.google.android.apps.chrome.Main", "Brave", null),
+            BrowserTarget("com.android.chrome", "com.google.android.apps.chrome.Main", "Chrome", null),
+            BrowserTarget("com.android.chrome", "com.google.android.apps.chrome.Alias", "Chrome", null),
+            BrowserTarget("", "EmptyPkg", "Broken", null),
+        )
+
+        val filtered = BrowserRedirectHelper.filterExternalTargets(
+            targets = raw,
+            selfPackageName = "com.phishguard.app",
+        )
+
+        assertEquals(
+            listOf("com.android.chrome", "com.brave.browser", "org.mozilla.firefox"),
+            filtered.map { it.packageName },
+        )
+    }
 }
