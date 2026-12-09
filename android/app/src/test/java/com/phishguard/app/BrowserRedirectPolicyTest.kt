@@ -27,11 +27,11 @@ class BrowserRedirectPolicyTest {
     )
 
     @Test
-    fun `safe verdict opens in chrome without confirmation`() {
+    fun `safe verdict opens link without confirmation`() {
         val policy = BrowserRedirectPolicy.fromResponse(response(verdict = "safe", source = "allowlist"))
 
         assertEquals(RedirectVerdictTier.SAFE, policy.tier)
-        assertEquals("Open in Chrome", policy.buttonLabel)
+        assertEquals("Open Link", policy.buttonLabel)
         assertFalse(policy.requiresConfirmation)
         assertNull(policy.dialogTitle)
         assertNull(policy.dialogMessage)
@@ -47,7 +47,8 @@ class BrowserRedirectPolicyTest {
         )
 
         assertEquals(RedirectVerdictTier.CAUTION, policy.tier)
-        assertEquals("Open in Chrome", policy.buttonLabel)
+        assertEquals("Open Link", policy.buttonLabel)
+        assertEquals("Open Link", policy.confirmLabel)
         assertTrue(policy.requiresConfirmation)
         assertEquals("Open Suspicious Link?", policy.dialogTitle)
         assertTrue(policy.dialogMessage!!.contains("Suspicious signals were detected"))
@@ -66,6 +67,7 @@ class BrowserRedirectPolicyTest {
 
         assertEquals(RedirectVerdictTier.MALICIOUS, policy.tier)
         assertEquals("Open Anyway", policy.buttonLabel)
+        assertEquals("Open Anyway", policy.confirmLabel)
         assertTrue(policy.requiresConfirmation)
         assertEquals("Dangerous Link Detected", policy.dialogTitle)
         assertTrue(policy.dialogMessage!!.contains("imitate Paypal"))

@@ -194,8 +194,7 @@ fun PhishGuardScreen(vm: CheckViewModel) {
 
     val openExternally: (String) -> Unit = { targetUrl ->
         when (BrowserRedirectHelper.openUrl(context, targetUrl)) {
-            BrowserRedirectResult.OpenedInChrome,
-            is BrowserRedirectResult.OpenedInFallbackBrowser -> Unit
+            BrowserRedirectResult.ChooserOpened -> Unit
             BrowserRedirectResult.NoBrowserAvailable -> {
                 scope.launch { snackbarHostState.showSnackbar("No external browser installed") }
             }
@@ -742,7 +741,7 @@ private fun OpenInChromeButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val label = if (policy.tier == RedirectVerdictTier.MALICIOUS) "Open Anyway" else "Open Chrome"
+    val label = policy.buttonLabel
     val contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     when (policy.tier) {
         RedirectVerdictTier.SAFE -> Button(
