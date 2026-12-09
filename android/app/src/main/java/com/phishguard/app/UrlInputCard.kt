@@ -1,13 +1,21 @@
 package com.phishguard.app
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,9 +33,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -94,6 +110,25 @@ fun UrlInputCard(
 ) {
     val clipboardManager = LocalClipboardManager.current
     var clipboardNotice by remember { mutableStateOf<String?>(null) }
+    var isFocused by remember { mutableStateOf(false) }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    // Keep as State<Float> and State<Color> and read inside graphicsLayer / drawBehind.
+    val buttonScaleState = animateFloatAsState(
+        targetValue = if (isPressed && !isLoading) 0.97f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "scanButtonScale",
+    )
+    val cardBorderColorState = animateColorAsState(
+        targetValue = when {
+            errorMessage != null -> Danger.copy(alpha = 0.55f)
+            isFocused -> CyanAccent.copy(alpha = 0.45f)
+            else -> Hairline
+        },
+        animationSpec = tween(durationMillis = 200),
+        label = "inputCardBorder",
+    )
 
     LaunchedEffect(clipboardNotice) {
         if (clipboardNotice != null) {
@@ -105,12 +140,54 @@ fun UrlInputCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .border(BorderStroke(1.dp, Ink.copy(alpha = 0.2f)), Corner)
-            .background(Color.White, Corner)
+            .clip(CardShape)
+            .background(SurfaceCard, CardShape)
+            .drawWithCache {
+                val radiusPx = 16.dp.toPx()
+                val cornerRadius = CornerRadius(radiusPx, radiusPx)
+                val borderStroke = Stroke(width = 1.dp.toPx())
+                onDrawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = cardBorderColorState.value,
+                        cornerRadius = cornerRadius,
+                        style = borderStroke,
+                    )
+                }
+            }
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MonoLabel("URL TO INSPECT")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Target URL",
+                color = Ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .background(if (isLoading) CyanAccent else Safe, CircleShape),
+                )
+                Text(
+                    text = if (isLoading) "ACTIVE" else "ENGINE ONLINE",
+                    color = Muted,
+                    fontFamily = Mono,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
 
         OutlinedTextField(
             value = value,
@@ -118,15 +195,18 @@ fun UrlInputCard(
                 clipboardNotice = null
                 onValueChange(it)
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .onFocusChanged { isFocused = it.isFocused },
             singleLine = true,
             isError = errorMessage != null,
-            shape = Corner,
+            shape = ControlShape,
             textStyle = TextStyle(fontFamily = Mono, fontSize = 14.sp, color = Ink),
             placeholder = {
                 Text(
                     "Paste or enter a website URL",
-                    color = Muted,
+                    color = Muted.copy(alpha = 0.75f),
                     fontFamily = Mono,
                     fontSize = 13.sp,
                 )
@@ -148,7 +228,8 @@ fun UrlInputCard(
                         Icon(
                             imageVector = PasteIcon,
                             contentDescription = "Paste URL from clipboard",
-                            tint = Ink,
+                            tint = CyanSoft,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 } else {
@@ -163,6 +244,7 @@ fun UrlInputCard(
                             imageVector = Icons.Default.Close,
                             contentDescription = "Clear URL",
                             tint = Muted,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -173,14 +255,14 @@ fun UrlInputCard(
             ),
             keyboardActions = KeyboardActions(onSearch = { onCheck() }),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Ink,
-                unfocusedBorderColor = Muted,
+                focusedBorderColor = CyanAccent,
+                unfocusedBorderColor = Hairline,
                 errorBorderColor = Danger,
-                cursorColor = Ink,
+                cursorColor = CyanAccent,
                 errorCursorColor = Danger,
-                focusedContainerColor = Paper.copy(alpha = 0.35f),
-                unfocusedContainerColor = Paper.copy(alpha = 0.35f),
-                errorContainerColor = Danger.copy(alpha = 0.04f),
+                focusedContainerColor = SurfaceInset,
+                unfocusedContainerColor = SurfaceInset,
+                errorContainerColor = Danger.copy(alpha = 0.08f),
             ),
         )
 
@@ -188,27 +270,49 @@ fun UrlInputCard(
         if (helperText != null) {
             Text(
                 text = helperText,
-                color = if (errorMessage != null) Danger else Muted,
+                color = if (errorMessage != null) Danger else CyanSoft,
                 fontSize = 12.sp,
             )
+        }
+
+        val buttonBrush = remember(isLoading) {
+            if (!isLoading) {
+                Brush.horizontalGradient(listOf(CyanAccent, CyanSoft))
+            } else {
+                Brush.horizontalGradient(listOf(Hairline, Hairline))
+            }
         }
 
         Button(
             onClick = onCheck,
             enabled = !isLoading,
+            interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
-            shape = Corner,
+                .heightIn(min = 48.dp)
+                .graphicsLayer {
+                    val s = buttonScaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(ControlShape)
+                .background(buttonBrush, ControlShape),
+            shape = ControlShape,
+            contentPadding = PaddingValues(vertical = 12.dp),
             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Ink,
-                contentColor = Paper,
-                disabledContainerColor = Muted.copy(alpha = 0.35f),
-                disabledContentColor = Paper,
+                containerColor = Color.Transparent,
+                contentColor = Color(0xFF04121B),
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = Muted,
             ),
         ) {
-            Text("Check URL", fontFamily = Mono, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (isLoading) "Scanning..." else "Scan URL",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.3.sp,
+            )
         }
     }
 }

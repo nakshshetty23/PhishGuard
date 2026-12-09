@@ -1,7 +1,8 @@
 <resources>
-    <style name="Theme.PhishGuard" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#1C1B19</item>
-        <item name="android:navigationBarColor">#F4F2EC</item>
-        <item name="android:windowBackground">#F4F2EC</item>
+    <style name="Theme.PhishGuard" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#0D1320</item>
+        <item name="android:navigationBarColor">#0A0E17</item>
+        <item name="android:windowBackground">#0A0E17</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

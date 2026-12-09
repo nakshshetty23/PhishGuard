@@ -2,6 +2,12 @@ package com.phishguard.app
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +18,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -37,17 +43,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,9 +68,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import java.util.Locale
 
-internal val Corner = RoundedCornerShape(2.dp)
+internal val Corner = RoundedCornerShape(10.dp)
 
 private val DownloadIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -131,6 +140,36 @@ private val OpenInBrowserIcon: ImageVector by lazy {
     }.build()
 }
 
+private val AlertWarningIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ImpersonationAlert",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(1f, 21f)
+            horizontalLineToRelative(22f)
+            lineTo(12f, 2f)
+            lineTo(1f, 21f)
+            close()
+            moveTo(13f, 18f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(-2f)
+            horizontalLineToRelative(2f)
+            verticalLineToRelative(2f)
+            close()
+            moveTo(13f, 14f)
+            horizontalLineToRelative(-2f)
+            verticalLineToRelative(-4f)
+            horizontalLineToRelative(2f)
+            verticalLineToRelative(4f)
+            close()
+        }
+    }.build()
+}
+
 @Composable
 fun PhishGuardScreen(vm: CheckViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -177,14 +216,13 @@ fun PhishGuardScreen(vm: CheckViewModel) {
         val isMalicious = policy.tier == RedirectVerdictTier.MALICIOUS
         AlertDialog(
             onDismissRequest = { pendingRedirect = null },
-            containerColor = Color.White,
-            shape = Corner,
+            containerColor = SurfaceCard,
+            shape = CardShape,
             title = {
                 Text(
                     text = policy.dialogTitle ?: "Open Link?",
-                    fontFamily = Mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
+                    fontSize = 17.sp,
                     color = if (isMalicious) Danger else Caution,
                 )
             },
@@ -193,16 +231,20 @@ fun PhishGuardScreen(vm: CheckViewModel) {
                     text = policy.dialogMessage ?: "",
                     color = Ink,
                     fontSize = 14.sp,
+                    lineHeight = 20.sp,
                 )
             },
             dismissButton = {
                 Button(
                     onClick = { pendingRedirect = null },
-                    shape = Corner,
+                    shape = ControlShape,
                     elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanAccent,
+                        contentColor = Color(0xFF04121B),
+                    ),
                 ) {
-                    Text(policy.cancelLabel, fontFamily = Mono, fontWeight = FontWeight.Bold)
+                    Text(policy.cancelLabel, fontWeight = FontWeight.Bold)
                 }
             },
             confirmButton = {
@@ -211,14 +253,13 @@ fun PhishGuardScreen(vm: CheckViewModel) {
                         pendingRedirect = null
                         openExternally(targetUrl)
                     },
-                    shape = Corner,
-                    border = BorderStroke(1.dp, if (isMalicious) Danger else Ink.copy(alpha = 0.45f)),
+                    shape = ControlShape,
+                    border = BorderStroke(1.dp, if (isMalicious) Danger else Hairline),
                 ) {
                     Text(
                         text = policy.confirmLabel,
                         color = if (isMalicious) Danger else Ink,
-                        fontFamily = Mono,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             },
@@ -227,7 +268,17 @@ fun PhishGuardScreen(vm: CheckViewModel) {
 
     Scaffold(
         containerColor = Paper,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = SurfaceCard,
+                    contentColor = Ink,
+                    actionColor = CyanAccent,
+                    shape = ControlShape,
+                )
+            }
+        },
     ) { innerPadding ->
         Column(
             Modifier
@@ -235,7 +286,7 @@ fun PhishGuardScreen(vm: CheckViewModel) {
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             UrlInputCard(
                 value = input,
@@ -246,74 +297,88 @@ fun PhishGuardScreen(vm: CheckViewModel) {
                 errorMessage = inputError,
             )
 
+            if (state is UiState.Loading) {
+                val targetHost = ReportFileHelper.extractHost(input).ifBlank { input.trim() }
+                ScannerAnimationCard(mode = ScannerMode.Scanning(targetHost))
+            }
+
             pipeline?.let { p ->
                 InspectionPipelineCard(
                     state = p,
                     onRetry = vm::retry,
+                    isVerdictVisible = state is UiState.Success,
                 )
             }
 
             when (val s = state) {
-                UiState.Idle -> Text(
-                    "Paste a link above, or share one to PhishGuard from any app " +
-                        "(\"Check this link\"). Only the address is analysed — the page is never opened.",
-                    color = Muted, fontSize = 13.sp,
+                UiState.Idle -> ScannerAnimationCard(
+                    mode = ScannerMode.Idle,
+                    onSelectSampleUrl = vm::onInputChange,
                 )
-                UiState.Loading -> if (pipeline == null) LoadingIndicator()
-                is UiState.Success -> ResultCard(
-                    r = s.result,
-                    isExportingReport = exportingReport,
-                    onDownloadReport = {
-                        if (exportingReport) return@ResultCard
-                        scope.launch {
-                            exportingReport = true
-                            val outcome = try {
-                                ReportDownloader.saveReport(context.applicationContext, s.result)
-                            } finally {
-                                exportingReport = false
-                            }
-                            when (outcome) {
-                                is ReportDownloadResult.Success -> {
-                                    if (outcome.uri != null) {
-                                        val snackResult = snackbarHostState.showSnackbar(
-                                            message = "Saved ${outcome.fileName}",
-                                            actionLabel = "Open",
-                                            duration = SnackbarDuration.Long,
-                                        )
-                                        if (snackResult == SnackbarResult.ActionPerformed) {
-                                            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                setDataAndType(outcome.uri, "application/pdf")
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                            try {
-                                                context.startActivity(viewIntent)
-                                            } catch (_: ActivityNotFoundException) {
-                                                snackbarHostState.showSnackbar("No PDF viewer installed")
+                UiState.Loading -> Unit
+                is UiState.Success -> {
+                    var visible by remember(s.result) { mutableStateOf(false) }
+                    LaunchedEffect(s.result) { visible = true }
+                    AnimatedVisibility(
+                        visible = visible,
+                        enter = fadeIn(tween(280)) + slideInVertically(tween(300)) { it / 10 },
+                    ) {
+                        ResultCard(
+                            r = s.result,
+                            isExportingReport = exportingReport,
+                            onDownloadReport = {
+                                if (exportingReport) return@ResultCard
+                                scope.launch {
+                                    exportingReport = true
+                                    val outcome = try {
+                                        ReportDownloader.saveReport(context.applicationContext, s.result)
+                                    } finally {
+                                        exportingReport = false
+                                    }
+                                    when (outcome) {
+                                        is ReportDownloadResult.Success -> {
+                                            if (outcome.uri != null) {
+                                                val snackResult = snackbarHostState.showSnackbar(
+                                                    message = "Saved ${outcome.fileName}",
+                                                    actionLabel = "Open",
+                                                    duration = SnackbarDuration.Long,
+                                                )
+                                                if (snackResult == SnackbarResult.ActionPerformed) {
+                                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                        setDataAndType(outcome.uri, "application/pdf")
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                    try {
+                                                        context.startActivity(viewIntent)
+                                                    } catch (_: ActivityNotFoundException) {
+                                                        snackbarHostState.showSnackbar("No PDF viewer installed")
+                                                    }
+                                                }
+                                            } else {
+                                                snackbarHostState.showSnackbar(
+                                                    message = "Saved ${outcome.fileName} to ${outcome.savedLocation}",
+                                                    duration = SnackbarDuration.Long,
+                                                )
                                             }
                                         }
-                                    } else {
-                                        snackbarHostState.showSnackbar(
-                                            message = "Saved ${outcome.fileName} to ${outcome.savedLocation}",
-                                            duration = SnackbarDuration.Long,
-                                        )
+                                        is ReportDownloadResult.Failure -> {
+                                            snackbarHostState.showSnackbar("Export failed: ${outcome.message}")
+                                        }
                                     }
                                 }
-                                is ReportDownloadResult.Failure -> {
-                                    snackbarHostState.showSnackbar("Export failed: ${outcome.message}")
+                            },
+                            onOpenInChrome = {
+                                val policy = BrowserRedirectPolicy.fromResponse(s.result)
+                                if (policy.requiresConfirmation) {
+                                    pendingRedirect = s.result.url to policy
+                                } else {
+                                    openExternally(s.result.url)
                                 }
-                            }
-                        }
-                    },
-                    onOpenInChrome = {
-                        val policy = BrowserRedirectPolicy.fromResponse(s.result)
-                        if (policy.requiresConfirmation) {
-                            pendingRedirect = s.result.url to policy
-                        } else {
-                            openExternally(s.result.url)
-                        }
-                    },
-                ) { GateActions(gate, vm) }
+                            },
+                        ) { GateActions(gate, vm) }
+                    }
+                }
                 is UiState.Error -> ErrorBox(
                     s.message, onRetry = vm::retry, onReset = vm::reset,
                     gate = gate?.takeIf { it.status == Gate.Status.PENDING },
@@ -328,10 +393,10 @@ fun PhishGuardScreen(vm: CheckViewModel) {
 private fun CheckAnotherButton(onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        shape = Corner,
-        border = BorderStroke(1.dp, Ink),
-    ) { Text("Check another link", color = Ink, fontFamily = Mono) }
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp).height(44.dp),
+        shape = ControlShape,
+        border = BorderStroke(1.dp, Hairline),
+    ) { Text("Check another link", color = Muted, fontWeight = FontWeight.Medium, fontSize = 13.sp) }
 }
 
 /** The explicit choice for a held link: "Don't open" is the safe default. */
@@ -339,14 +404,17 @@ private fun CheckAnotherButton(onClick: () -> Unit) {
 private fun OpenChoice(onDontOpen: () -> Unit, onOpenAnyway: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            onClick = onDontOpen, modifier = Modifier.weight(1f), shape = Corner,
-            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
+            onClick = onDontOpen, modifier = Modifier.weight(1f), shape = ControlShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = CyanAccent,
+                contentColor = Color(0xFF04121B),
+            ),
             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-        ) { Text("Don't open", fontFamily = Mono, fontWeight = FontWeight.Bold) }
+        ) { Text("Don't open", fontWeight = FontWeight.Bold) }
         OutlinedButton(
-            onClick = onOpenAnyway, modifier = Modifier.weight(1f), shape = Corner,
+            onClick = onOpenAnyway, modifier = Modifier.weight(1f), shape = ControlShape,
             border = BorderStroke(1.dp, Danger),
-        ) { Text("Open anyway", color = Danger, fontFamily = Mono) }
+        ) { Text("Open anyway", color = Danger, fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -355,11 +423,15 @@ private fun OpenChoice(onDontOpen: () -> Unit, onOpenAnyway: () -> Unit) {
 private fun GateActions(gate: Gate?, vm: CheckViewModel) {
     when (gate?.status) {
         null -> CheckAnotherButton(vm::reset)
-        Gate.Status.OPENING -> Text("Checked — safe. Opening in your browser…",
-            color = Safe, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Gate.Status.OPENING -> Text(
+            "Checked — safe. Opening in your browser…",
+            color = Safe, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+        )
         Gate.Status.PENDING -> {
-            Text("This link has NOT been opened.", color = Ink,
-                fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(
+                "This link has NOT been opened.",
+                color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+            )
             OpenChoice(onDontOpen = vm::dontOpen, onOpenAnyway = vm::openAnyway)
         }
         Gate.Status.OPENED -> {
@@ -373,30 +445,12 @@ private fun GateActions(gate: Gate?, vm: CheckViewModel) {
     }
 }
 
-/** Spinner; after 5 s explains that the hosted server may be waking up (up to ~60 s). */
-@Composable
-private fun LoadingIndicator() {
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(5_000); slow = true }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CircularProgressIndicator(color = Ink, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-            MonoLabel("INSPECTING…")
-        }
-        if (slow) {
-            Text("Waking up the server. The first check after a quiet spell can take up to a minute.",
-                color = Muted, fontSize = 13.sp)
-        }
-    }
-}
-
 @Composable
 internal fun MonoLabel(text: String) {
-    Text(text, color = Muted, fontFamily = Mono, fontSize = 11.sp, letterSpacing = 1.sp,
-        fontWeight = FontWeight.Medium)
+    Text(
+        text, color = Muted, fontFamily = Mono, fontSize = 10.5.sp, letterSpacing = 1.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
 }
 
 private data class VerdictStyle(val word: String, val color: Color)
@@ -412,8 +466,8 @@ private fun styleFor(verdict: String) = when (verdict.lowercase()) {
 internal fun ResultCard(
     r: CheckResponse,
     isExportingReport: Boolean = false,
-    onDownloadReport: () -> Unit = {},
-    onOpenInChrome: () -> Unit = {},
+    onDownloadReport: (() -> Unit)? = null,
+    onOpenInChrome: (() -> Unit)? = null,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
     val style = styleFor(r.verdict)
@@ -421,73 +475,211 @@ internal fun ResultCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(Corner)
-            .background(Color.White, Corner)
+            .clip(CardShape)
+            .background(SurfaceCard, CardShape)
             .drawBehind {
                 drawRect(
                     color = style.color,
-                    size = Size(8.dp.toPx(), size.height),
+                    size = Size(5.dp.toPx(), size.height),
                 )
             }
-            .border(BorderStroke(1.dp, Ink.copy(alpha = 0.2f)), Corner)
-            .padding(start = 24.dp, top = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .border(BorderStroke(1.dp, Hairline), CardShape)
+            .padding(start = 21.dp, top = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(style.word, color = style.color, fontFamily = Mono,
-            fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = 1.sp)
-        r.host?.takeIf { it.isNotBlank() }?.let {
-            Text(it, color = Muted, fontFamily = Mono, fontSize = 12.sp)
+        // Animated Risk Score arc gauge alongside verdict pill and telemetry
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            RiskGaugeArc(
+                score = r.score,
+                verdict = r.verdict,
+                size = 96.dp,
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(PillShape)
+                        .background(style.color.copy(alpha = 0.14f), PillShape)
+                        .border(BorderStroke(1.dp, style.color.copy(alpha = 0.45f)), PillShape)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = style.word,
+                        color = style.color,
+                        fontFamily = Mono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.sp,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TelemetryChip(
+                        label = r.source.uppercase(),
+                        accent = CyanSoft,
+                    )
+                    TelemetryChip(
+                        label = ReportFileHelper.formatLatencyMs(r.checkedMs),
+                        accent = Muted,
+                    )
+                }
+
+                Text(
+                    text = "SCORE ${String.format(Locale.US, "%.3f", r.score)}",
+                    color = Muted,
+                    fontFamily = Mono,
+                    fontSize = 11.sp,
+                )
+            }
         }
+
+        val displayUrl = r.url.ifBlank { r.host.orEmpty() }
+        if (displayUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ControlShape)
+                    .background(SurfaceInset, ControlShape)
+                    .border(BorderStroke(1.dp, Hairline), ControlShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = displayUrl,
+                    color = Ink,
+                    fontFamily = Mono,
+                    fontSize = 12.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
         val summary = r.guidance ?: if (r.verdict.equals("safe", ignoreCase = true))
             "No phishing signals strong enough to warn about." else null
-        summary?.let { Text(it, fontSize = 15.sp, color = Ink) }
-
-        MonoLabel(
-            "SCORE ${String.format(Locale.US, "%.3f", r.score)}  ·  " +
-                "SOURCE ${r.source.uppercase()}  ·  " +
-                "${String.format(Locale.US, "%.0f", r.checkedMs)} MS"
-        )
+        summary?.let {
+            Text(
+                text = it,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = Ink,
+            )
+        }
 
         r.impersonates?.takeIf { it.isNotBlank() }?.let { brand ->
             val name = brand.replaceFirstChar { it.titlecase(Locale.getDefault()) }
-            Text("Appears to imitate $name", color = Danger, fontWeight = FontWeight.Bold,
-                fontSize = 14.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ControlShape)
+                    .background(Danger.copy(alpha = 0.12f), ControlShape)
+                    .border(BorderStroke(1.dp, Danger.copy(alpha = 0.5f)), ControlShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = AlertWarningIcon,
+                    contentDescription = "Warning",
+                    tint = Danger,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Brand Impersonation Alert",
+                        color = Danger,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        text = "Appears to imitate $name without matching its official domain.",
+                        color = Ink,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
         }
 
         val factors = r.factors.orEmpty()
         val isSafe = r.verdict.equals("safe", ignoreCase = true)
         if (factors.isNotEmpty()) {
-            Spacer(Modifier.height(4.dp))
-            if (isSafe) {
-                // A CLEAR verdict must not read as "flagged": neutral header, muted bars.
-                MonoLabel("MINOR SIGNALS CONSIDERED")
-                Text("None of these crossed the warning threshold.",
-                    color = Muted, fontSize = 12.sp)
-                factors.forEach { FactorBar(it, Muted.copy(alpha = 0.6f)) }
-            } else {
-                MonoLabel("WHY THIS VERDICT")
-                factors.forEach { FactorBar(it, style.color) }
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (isSafe) {
+                    MonoLabel("MINOR SIGNALS CONSIDERED")
+                    Text(
+                        "None of these crossed the warning threshold.",
+                        color = Muted,
+                        fontSize = 12.sp,
+                    )
+                    factors.forEach { factor ->
+                        FactorBar(factor, Muted)
+                    }
+                } else {
+                    MonoLabel("WHY THIS VERDICT")
+                    factors.forEach { factor ->
+                        FactorBar(factor, style.color)
+                    }
+                }
             }
         }
 
-        // Verdict-aware external browser redirect + PDF report export row.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            DownloadReportButton(
-                isExporting = isExportingReport,
-                onClick = onDownloadReport,
-                modifier = Modifier.weight(1f),
-            )
-            OpenInChromeButton(
-                policy = redirectPolicy,
-                onClick = onOpenInChrome,
-                modifier = Modifier.weight(1f),
-            )
+        if (onDownloadReport != null || onOpenInChrome != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (onDownloadReport != null) {
+                    DownloadReportButton(
+                        isExporting = isExportingReport,
+                        onClick = onDownloadReport,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (onOpenInChrome != null) {
+                    OpenInChromeButton(
+                        policy = redirectPolicy,
+                        onClick = onOpenInChrome,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
         actions()
+    }
+}
+
+@Composable
+private fun TelemetryChip(
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(PillShape)
+            .background(SurfaceInset, PillShape)
+            .border(BorderStroke(1.dp, Hairline), PillShape)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            color = accent,
+            fontFamily = Mono,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -500,23 +692,27 @@ private fun DownloadReportButton(
     OutlinedButton(
         onClick = onClick,
         enabled = !isExporting,
-        modifier = modifier,
-        shape = Corner,
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        border = BorderStroke(1.dp, Ink.copy(alpha = 0.45f)),
+        modifier = modifier.height(48.dp),
+        shape = ControlShape,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        border = BorderStroke(1.dp, CyanSoft.copy(alpha = 0.45f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = CyanAccent.copy(alpha = 0.08f),
+            contentColor = Ink,
+        ),
     ) {
         if (isExporting) {
             CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(16.dp),
                 strokeWidth = 2.dp,
-                color = Ink,
+                color = CyanAccent,
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
-                "Exporting…",
+                "Saving…",
                 color = Ink,
-                fontFamily = Mono,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -524,16 +720,15 @@ private fun DownloadReportButton(
             Icon(
                 imageVector = DownloadIcon,
                 contentDescription = null,
-                tint = Ink,
-                modifier = Modifier.size(14.dp),
+                tint = CyanSoft,
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
-                "Download Report",
+                "Save PDF",
                 color = Ink,
-                fontFamily = Mono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -547,29 +742,32 @@ private fun OpenInChromeButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+    val label = if (policy.tier == RedirectVerdictTier.MALICIOUS) "Open Anyway" else "Open Chrome"
+    val contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
     when (policy.tier) {
         RedirectVerdictTier.SAFE -> Button(
             onClick = onClick,
-            modifier = modifier,
-            shape = Corner,
+            modifier = modifier.height(48.dp),
+            shape = ControlShape,
             contentPadding = contentPadding,
             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Safe, contentColor = Paper),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Safe,
+                contentColor = Color(0xFF04140D),
+            ),
         ) {
             Icon(
                 imageVector = OpenInBrowserIcon,
                 contentDescription = null,
-                tint = Paper,
-                modifier = Modifier.size(14.dp),
+                tint = Color(0xFF04140D),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
-                policy.buttonLabel,
-                color = Paper,
-                fontFamily = Mono,
+                label,
+                color = Color(0xFF04140D),
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -577,28 +775,27 @@ private fun OpenInChromeButton(
 
         RedirectVerdictTier.CAUTION -> OutlinedButton(
             onClick = onClick,
-            modifier = modifier,
-            shape = Corner,
+            modifier = modifier.height(48.dp),
+            shape = ControlShape,
             contentPadding = contentPadding,
             border = BorderStroke(1.dp, Caution),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = Caution.copy(alpha = 0.12f),
-                contentColor = Ink,
+                containerColor = Caution.copy(alpha = 0.16f),
+                contentColor = Caution,
             ),
         ) {
             Icon(
                 imageVector = OpenInBrowserIcon,
                 contentDescription = null,
                 tint = Caution,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
-                policy.buttonLabel,
+                label,
                 color = Ink,
-                fontFamily = Mono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -606,12 +803,12 @@ private fun OpenInChromeButton(
 
         RedirectVerdictTier.MALICIOUS -> OutlinedButton(
             onClick = onClick,
-            modifier = modifier,
-            shape = Corner,
+            modifier = modifier.height(48.dp),
+            shape = ControlShape,
             contentPadding = contentPadding,
             border = BorderStroke(1.dp, Danger.copy(alpha = 0.65f)),
             colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = Color.Transparent,
+                containerColor = Danger.copy(alpha = 0.10f),
                 contentColor = Danger,
             ),
         ) {
@@ -619,15 +816,14 @@ private fun OpenInChromeButton(
                 imageVector = OpenInBrowserIcon,
                 contentDescription = null,
                 tint = Danger,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
-                policy.buttonLabel,
+                label,
                 color = Danger,
-                fontFamily = Mono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -637,14 +833,60 @@ private fun OpenInChromeButton(
 
 @Composable
 private fun FactorBar(f: Factor, color: Color) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(f.label, fontSize = 13.sp, color = Ink)
-        Box(Modifier.fillMaxWidth().height(8.dp).background(Ink.copy(alpha = 0.08f))) {
-            Box(
-                Modifier.fillMaxWidth(f.weight.toFloat().coerceIn(0f, 1f))
-                    .fillMaxHeight().background(color)
+    val targetFraction = f.weight.toFloat().coerceIn(0f, 1f)
+    var target by remember(f.feature, targetFraction) { mutableFloatStateOf(0f) }
+    LaunchedEffect(f.feature, targetFraction) {
+        target = targetFraction
+    }
+    // Deferred strictly into drawWithCache.onDrawBehind (zero layout or recomposition work).
+    val fillFractionState = animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+        label = "shapBarFill",
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = f.label,
+                fontSize = 13.sp,
+                color = Ink,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = String.format(Locale.US, "%.2f", targetFraction),
+                fontFamily = Mono,
+                fontSize = 11.sp,
+                color = Muted,
             )
         }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(PillShape)
+                .background(SurfaceInset)
+                .drawWithCache {
+                    val gradientBrush = Brush.horizontalGradient(
+                        colors = listOf(color.copy(alpha = 0.65f), color),
+                    )
+                    val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    onDrawBehind {
+                        val width = size.width * fillFractionState.value
+                        if (width > 0f) {
+                            drawRoundRect(
+                                brush = gradientBrush,
+                                size = Size(width, size.height),
+                                cornerRadius = cornerRadius,
+                            )
+                        }
+                    }
+                },
+        )
     }
 }
 
@@ -655,30 +897,44 @@ private fun ErrorBox(
 ) {
     Column(
         Modifier.fillMaxWidth()
-            .border(BorderStroke(1.dp, Danger), Corner)
-            .background(Danger.copy(alpha = 0.06f), Corner)
+            .clip(CardShape)
+            .background(Danger.copy(alpha = 0.09f), CardShape)
+            .border(BorderStroke(1.dp, Danger.copy(alpha = 0.55f)), CardShape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("COULDN'T CHECK THIS LINK", color = Danger, fontFamily = Mono,
-            fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
-        Text(message, fontSize = 13.sp, color = Ink)
+        Text(
+            "Couldn't Check This Link",
+            color = Danger,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+        )
+        Text(message, fontSize = 13.sp, color = Ink, lineHeight = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = onRetry, shape = Corner,
-                colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
+                onClick = onRetry,
+                shape = ControlShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CyanAccent,
+                    contentColor = Color(0xFF04121B),
+                ),
                 elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-            ) { Text("Retry", fontFamily = Mono) }
+            ) { Text("Retry", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
             if (gate == null) {
-                OutlinedButton(onClick = onReset, shape = Corner, border = BorderStroke(1.dp, Ink)) {
-                    Text("Check another link", color = Ink, fontFamily = Mono)
+                OutlinedButton(
+                    onClick = onReset,
+                    shape = ControlShape,
+                    border = BorderStroke(1.dp, Hairline),
+                ) {
+                    Text("Check another link", color = Ink, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 }
             }
         }
         if (gate != null) {
-            // Unverified link: never redirect silently; the user decides.
-            Text("This link could not be checked and has NOT been opened.",
-                fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink)
+            Text(
+                "This link could not be checked and has NOT been opened.",
+                fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Ink,
+            )
             OpenChoice(onDontOpen = onDontOpen, onOpenAnyway = onOpenAnyway)
         }
     }

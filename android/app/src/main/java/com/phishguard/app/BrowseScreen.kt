@@ -46,11 +46,11 @@ private fun FlatButton(text: String, onClick: () -> Unit, modifier: Modifier = M
         Button(
             onClick = onClick, modifier = modifier, shape = Corner,
             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Paper),
+            colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Paper),
         ) { Text(text, fontFamily = Mono, fontWeight = FontWeight.Bold) }
     } else {
         OutlinedButton(onClick = onClick, modifier = modifier, shape = Corner,
-            border = BorderStroke(1.dp, Ink)) { Text(text, color = Ink, fontFamily = Mono) }
+            border = BorderStroke(1.dp, Hairline)) { Text(text, color = Ink, fontFamily = Mono) }
     }
 }
 
@@ -80,8 +80,8 @@ fun BrowseScreen(vm: BrowseViewModel, webView: WebView) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Ink, unfocusedBorderColor = Muted, cursorColor = Ink,
-                    focusedContainerColor = Color.White, unfocusedContainerColor = Color.White),
+                    focusedBorderColor = CyanAccent, unfocusedBorderColor = Hairline, cursorColor = CyanAccent,
+                    focusedContainerColor = SurfaceInset, unfocusedContainerColor = SurfaceInset),
             )
             FlatButton("GO", submit)
         }

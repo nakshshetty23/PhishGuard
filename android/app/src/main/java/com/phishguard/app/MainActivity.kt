@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
 
 class MainActivity : ComponentActivity() {
     private val vm: CheckViewModel by viewModels()
@@ -16,6 +17,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = 0xFF0D1320.toInt()
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = 0xFF0A0E17.toInt()
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent {
             PhishGuardTheme { AppRoot(vm, browseVm, onOpenExternal = ::openInBrowser) }
         }

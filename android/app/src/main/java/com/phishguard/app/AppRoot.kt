@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,15 +77,31 @@ fun AppRoot(
     }
 
     Column(Modifier.fillMaxSize().background(Paper)) {
-        Row(
-            Modifier.fillMaxWidth().background(Ink).padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            Text("PHISHGUARD", color = Paper, fontFamily = Mono, fontWeight = FontWeight.Bold,
-                fontSize = 13.sp, letterSpacing = 1.5.sp, modifier = Modifier.weight(1f))
-            TabLabel("CHECK", tab == Tab.CHECK) { tab = Tab.CHECK }
-            TabLabel("BROWSE", tab == Tab.BROWSE) { tab = Tab.BROWSE }
+        Column(Modifier.fillMaxWidth().background(SurfaceInset)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.size(8.dp).background(CyanAccent, CircleShape))
+                    Text(
+                        "PHISHGUARD",
+                        color = Ink,
+                        fontFamily = Mono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.6.sp,
+                    )
+                }
+                TabLabel("CHECK", tab == Tab.CHECK) { tab = Tab.CHECK }
+                TabLabel("BROWSE", tab == Tab.BROWSE) { tab = Tab.BROWSE }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Hairline))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val wv = webView
@@ -100,7 +119,7 @@ private fun TabLabel(text: String, selected: Boolean, onClick: () -> Unit) {
     Text(
         text, fontFamily = Mono, fontSize = 12.sp, letterSpacing = 1.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        color = if (selected) Paper else Paper.copy(alpha = 0.55f),
+        color = if (selected) CyanAccent else Muted,
         textDecoration = if (selected) TextDecoration.Underline else null,
         modifier = Modifier.clickable(onClick = onClick),
     )
