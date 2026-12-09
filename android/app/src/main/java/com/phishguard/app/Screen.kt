@@ -7,10 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +45,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -417,97 +418,76 @@ internal fun ResultCard(
 ) {
     val style = styleFor(r.verdict)
     val redirectPolicy = BrowserRedirectPolicy.fromResponse(r)
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Corner)
+            .background(Color.White, Corner)
+            .drawBehind {
+                drawRect(
+                    color = style.color,
+                    size = Size(8.dp.toPx(), size.height),
+                )
+            }
             .border(BorderStroke(1.dp, Ink.copy(alpha = 0.2f)), Corner)
-            .background(Color.White, Corner),
+            .padding(start = 24.dp, top = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Status stripe
-        Box(Modifier.width(8.dp).fillMaxHeight().background(style.color))
-
-        Column(
-            Modifier.weight(1f).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(style.word, color = style.color, fontFamily = Mono,
-                fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = 1.sp)
-            r.host?.takeIf { it.isNotBlank() }?.let {
-                Text(it, color = Muted, fontFamily = Mono, fontSize = 12.sp)
-            }
-            val summary = r.guidance ?: if (r.verdict.equals("safe", ignoreCase = true))
-                "No phishing signals strong enough to warn about." else null
-            summary?.let { Text(it, fontSize = 15.sp, color = Ink) }
-
-            MonoLabel(
-                "SCORE ${String.format(Locale.US, "%.3f", r.score)}  ·  " +
-                    "SOURCE ${r.source.uppercase()}  ·  " +
-                    "${String.format(Locale.US, "%.0f", r.checkedMs)} MS"
-            )
-
-            r.impersonates?.takeIf { it.isNotBlank() }?.let { brand ->
-                val name = brand.replaceFirstChar { it.titlecase(Locale.getDefault()) }
-                Text("Appears to imitate $name", color = Danger, fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp)
-            }
-
-            val factors = r.factors.orEmpty()
-            val isSafe = r.verdict.equals("safe", ignoreCase = true)
-            if (factors.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                if (isSafe) {
-                    // A CLEAR verdict must not read as "flagged": neutral header, muted bars.
-                    MonoLabel("MINOR SIGNALS CONSIDERED")
-                    Text("None of these crossed the warning threshold.",
-                        color = Muted, fontSize = 12.sp)
-                    factors.forEach { FactorBar(it, Muted.copy(alpha = 0.6f)) }
-                } else {
-                    MonoLabel("WHY THIS VERDICT")
-                    factors.forEach { FactorBar(it, style.color) }
-                }
-            }
-
-            // Verdict-aware external browser redirect + PDF report export row.
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            ) {
-                val sideBySide = maxWidth >= 280.dp
-                if (sideBySide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DownloadReportButton(
-                            isExporting = isExportingReport,
-                            onClick = onDownloadReport,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OpenInChromeButton(
-                            policy = redirectPolicy,
-                            onClick = onOpenInChrome,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DownloadReportButton(
-                            isExporting = isExportingReport,
-                            onClick = onDownloadReport,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OpenInChromeButton(
-                            policy = redirectPolicy,
-                            onClick = onOpenInChrome,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
-            actions()
+        Text(style.word, color = style.color, fontFamily = Mono,
+            fontWeight = FontWeight.Bold, fontSize = 30.sp, letterSpacing = 1.sp)
+        r.host?.takeIf { it.isNotBlank() }?.let {
+            Text(it, color = Muted, fontFamily = Mono, fontSize = 12.sp)
         }
+        val summary = r.guidance ?: if (r.verdict.equals("safe", ignoreCase = true))
+            "No phishing signals strong enough to warn about." else null
+        summary?.let { Text(it, fontSize = 15.sp, color = Ink) }
+
+        MonoLabel(
+            "SCORE ${String.format(Locale.US, "%.3f", r.score)}  ·  " +
+                "SOURCE ${r.source.uppercase()}  ·  " +
+                "${String.format(Locale.US, "%.0f", r.checkedMs)} MS"
+        )
+
+        r.impersonates?.takeIf { it.isNotBlank() }?.let { brand ->
+            val name = brand.replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            Text("Appears to imitate $name", color = Danger, fontWeight = FontWeight.Bold,
+                fontSize = 14.sp)
+        }
+
+        val factors = r.factors.orEmpty()
+        val isSafe = r.verdict.equals("safe", ignoreCase = true)
+        if (factors.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            if (isSafe) {
+                // A CLEAR verdict must not read as "flagged": neutral header, muted bars.
+                MonoLabel("MINOR SIGNALS CONSIDERED")
+                Text("None of these crossed the warning threshold.",
+                    color = Muted, fontSize = 12.sp)
+                factors.forEach { FactorBar(it, Muted.copy(alpha = 0.6f)) }
+            } else {
+                MonoLabel("WHY THIS VERDICT")
+                factors.forEach { FactorBar(it, style.color) }
+            }
+        }
+
+        // Verdict-aware external browser redirect + PDF report export row.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DownloadReportButton(
+                isExporting = isExportingReport,
+                onClick = onDownloadReport,
+                modifier = Modifier.weight(1f),
+            )
+            OpenInChromeButton(
+                policy = redirectPolicy,
+                onClick = onOpenInChrome,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        actions()
     }
 }
 
@@ -522,21 +502,21 @@ private fun DownloadReportButton(
         enabled = !isExporting,
         modifier = modifier,
         shape = Corner,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
         border = BorderStroke(1.dp, Ink.copy(alpha = 0.45f)),
     ) {
         if (isExporting) {
             CircularProgressIndicator(
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(14.dp),
                 strokeWidth = 2.dp,
                 color = Ink,
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 "Exporting…",
                 color = Ink,
                 fontFamily = Mono,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -545,15 +525,15 @@ private fun DownloadReportButton(
                 imageVector = DownloadIcon,
                 contentDescription = null,
                 tint = Ink,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(14.dp),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 "Download Report",
                 color = Ink,
                 fontFamily = Mono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -567,7 +547,7 @@ private fun OpenInChromeButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+    val contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
     when (policy.tier) {
         RedirectVerdictTier.SAFE -> Button(
             onClick = onClick,
@@ -581,15 +561,15 @@ private fun OpenInChromeButton(
                 imageVector = OpenInBrowserIcon,
                 contentDescription = null,
                 tint = Paper,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(14.dp),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 policy.buttonLabel,
                 color = Paper,
                 fontFamily = Mono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -610,15 +590,15 @@ private fun OpenInChromeButton(
                 imageVector = OpenInBrowserIcon,
                 contentDescription = null,
                 tint = Caution,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(14.dp),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 policy.buttonLabel,
                 color = Ink,
                 fontFamily = Mono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -639,15 +619,15 @@ private fun OpenInChromeButton(
                 imageVector = OpenInBrowserIcon,
                 contentDescription = null,
                 tint = Danger,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(14.dp),
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 policy.buttonLabel,
                 color = Danger,
                 fontFamily = Mono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
