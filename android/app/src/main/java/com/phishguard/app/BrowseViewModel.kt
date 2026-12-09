@@ -49,7 +49,9 @@ class BrowseViewModel : ViewModel() {
     private val accepted: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var job: Job? = null
 
-    private var currentUrl = ""
+    private val _currentUrl = MutableStateFlow("")
+    val currentUrl: StateFlow<String> = _currentUrl.asStateFlow()
+
     private var currentHost = ""
     private val signals = mutableListOf<PageSignal>()
 
@@ -124,12 +126,14 @@ class BrowseViewModel : ViewModel() {
     fun dismiss() {
         job?.cancel()
         _state.value = BrowseState.Browsing
-        _address.value = currentUrl
+        _address.value = _currentUrl.value
     }
 
     /** Leave the current page entirely. */
     fun leavePage() {
         _state.value = BrowseState.Browsing
+        _currentUrl.value = ""
+        currentHost = ""
         _address.value = ""
         _commands.trySend("about:blank")
     }
@@ -138,8 +142,8 @@ class BrowseViewModel : ViewModel() {
 
     /** WebViewClient: a cleared page is now loading. */
     fun onPageCommitted(url: String) {
-        if (url != currentUrl) synchronized(signals) { signals.clear() }
-        currentUrl = url
+        if (url != _currentUrl.value) synchronized(signals) { signals.clear() }
+        _currentUrl.value = url
         currentHost = hostOf(url).orEmpty()
         _address.value = url
     }
@@ -163,8 +167,9 @@ class BrowseViewModel : ViewModel() {
     fun openReport() { _state.value = BrowseState.Report(buildReport()) }
 
     private fun buildReport(): CheckResponse {
+        val activeUrl = _currentUrl.value
         val base = cache[currentHost] ?: CheckResponse(
-            url = currentUrl, host = currentHost, verdict = "safe", score = 0.0, threshold = 0.0,
+            url = activeUrl, host = currentHost, verdict = "safe", score = 0.0, threshold = 0.0,
             factors = emptyList(), impersonates = null, guidance = null,
             source = if (currentHost == LOCAL_HOST) "local test page" else "not scored",
             checkedMs = 0.0,

@@ -3,6 +3,7 @@ package com.phishguard.app
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
@@ -95,6 +96,10 @@ fun createGuardedWebView(context: Context, vm: BrowseViewModel): WebView {
     val hasDocStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
 
     return WebView(context).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
         setBackgroundColor(Paper.toArgb())
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         settings.apply {
