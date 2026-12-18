@@ -7,15 +7,23 @@ import org.junit.Test
 class UrlNormalizerTest {
 
     @Test
-    fun `prepends https to bare domain`() {
+    fun `prepends https and canonical root slash to bare domain`() {
         val result = UrlNormalizer.normalize("paypal.com.secure-login.gq")
-        assertEquals(UrlNormalizationResult.Valid("https://paypal.com.secure-login.gq"), result)
+        assertEquals(UrlNormalizationResult.Valid("https://paypal.com.secure-login.gq/"), result)
+        assertEquals(
+            UrlNormalizationResult.Valid("https://eduflourish.com/"),
+            UrlNormalizer.normalize("eduflourish.com"),
+        )
+        assertEquals(
+            UrlNormalizationResult.Valid("https://Eduflourish.in/"),
+            UrlNormalizer.normalize("Eduflourish.in"),
+        )
     }
 
     @Test
     fun `trims whitespace line breaks and surrounding quotes or angle brackets`() {
         assertEquals(
-            UrlNormalizationResult.Valid("https://example.com"),
+            UrlNormalizationResult.Valid("https://example.com/"),
             UrlNormalizer.normalize("  \n\"example.com\"\r\n  "),
         )
         assertEquals(
@@ -25,6 +33,22 @@ class UrlNormalizerTest {
         assertEquals(
             UrlNormalizationResult.Valid("https://example.org/path"),
             UrlNormalizer.normalize(" 'https://example.org/path' "),
+        )
+    }
+
+    @Test
+    fun `inserts canonical slash before query or fragment when path is empty`() {
+        assertEquals(
+            UrlNormalizationResult.Valid("https://example.com/?x=1"),
+            UrlNormalizer.normalize("https://example.com?x=1"),
+        )
+        assertEquals(
+            UrlNormalizationResult.Valid("https://example.com/#s"),
+            UrlNormalizer.normalize("https://example.com#s"),
+        )
+        assertEquals(
+            UrlNormalizationResult.Valid("https://eduflourish.com/?a=1#top"),
+            UrlNormalizer.normalize("eduflourish.com?a=1#top"),
         )
     }
 

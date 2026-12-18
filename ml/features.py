@@ -32,11 +32,30 @@ SLD_LABELS = {"co", "com", "org", "net", "gov", "edu", "ac"}
 _TOKEN_SPLIT = re.compile(r"[^A-Za-z0-9]+")
 
 
+def _ensure_root_path(url):
+    """Insert a canonical `/` after host/port when the path is empty."""
+    sep = url.find("://")
+    if sep == -1:
+        return url
+    start = sep + 3
+    if start >= len(url):
+        return url
+    # Only normalize when a non-empty authority precedes ?, #, or end-of-string.
+    idxs = [i for i in (url.find("/", start), url.find("?", start), url.find("#", start)) if i != -1]
+    if not idxs:
+        return url + "/"
+    first = min(idxs)
+    if first == start or url[first] == "/":
+        return url
+    return url[:first] + "/" + url[first:]
+
+
 def _parse(url):
     """Return (hostname, port_present, path, query), tolerant of malformed input."""
     url = (url or "").strip()
     if "://" not in url:
         url = "http://" + url.lstrip("/")
+    url = _ensure_root_path(url)
     try:
         p = urlparse(url)
     except ValueError:

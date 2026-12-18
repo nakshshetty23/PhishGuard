@@ -175,7 +175,24 @@ object UrlNormalizer {
             )
         }
 
-        return UrlNormalizationResult.Valid(withScheme)
+        return UrlNormalizationResult.Valid(ensureCanonicalRootPath(withScheme))
+    }
+
+    /**
+     * Inserts `/` right after the authority when a valid http/https URL has an empty path
+     * (e.g. `https://example.com` -> `https://example.com/`, `https://example.com?x=1` ->
+     * `https://example.com/?x=1`, `https://example.com#top` -> `https://example.com/#top`).
+     */
+    private fun ensureCanonicalRootPath(url: String): String {
+        val schemeSep = url.indexOf("://")
+        if (schemeSep == -1) return url
+        val authorityStart = schemeSep + 3
+        val delimIdx = url.indexOfAny(charArrayOf('/', '?', '#'), startIndex = authorityStart)
+        return when {
+            delimIdx == -1 -> "$url/"
+            url[delimIdx] == '/' -> url
+            else -> url.substring(0, delimIdx) + "/" + url.substring(delimIdx)
+        }
     }
 
     private fun isValidHost(host: String): Boolean {

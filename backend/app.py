@@ -110,6 +110,12 @@ def impersonated_brand(host, path):
     return None
 
 
+def _factor_label(feature, value):
+    if feature == "path_length" and value <= 1:
+        return "Root or minimal path"
+    return LABELS.get(feature, feature)
+
+
 def explain(row):
     sv = explainer.shap_values(row)
     if isinstance(sv, list):
@@ -119,7 +125,8 @@ def explain(row):
     if not pos:
         return []
     top = pos[0][0]
-    return [{"feature": f, "label": LABELS.get(f, f), "weight": round(float(c / top), 3),
+    return [{"feature": f, "label": _factor_label(f, float(row[f].iloc[0])),
+             "weight": round(float(c / top), 3),
              "value": float(row[f].iloc[0])} for c, f in pos]
 
 
